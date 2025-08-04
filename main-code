@@ -1,1 +1,71 @@
+#include <Wire.h>
+#include <Servo.h>
+#include <MPU6050.h>
 
+MPU6050 imu;
+Servo servo1, servo2;
+
+const int servo1Pin = 9;
+const int servo2Pin = 10;
+
+float filteredTiltX = 0;
+const float alpha = 0.9;  // Smoothing factor
+const float tiltMultiplier = 2.5;  // Increase to make servo respond more dramatically
+
+int angle1 = 170;
+int angle2 = 10;  // Start opposite
+
+void setup() {
+  Serial.begin(9600);
+  Wire.begin();
+  imu.initialize();
+
+  if (!imu.testConnection()) {
+    Serial.println("MPU6050 connection failed!");
+    while (1);
+  }
+
+  Serial.println("MPU6050 connected.");
+
+  servo1.attach(servo1Pin);
+  servo2.attach(servo2Pin);
+
+  servo1.write(angle1);
+  servo2.write(angle2);
+}
+
+void loop() {
+  int16_t ax, ay, az;
+  imu.getAcceleration(&ax, &ay, &az);
+
+  // Get tilt from X-axis
+  float rawTilt = atan2((float)ax, (float)az) * 180 / PI;
+
+  // Smooth the tilt value
+  filteredTiltX = alpha * filteredTiltX + (1 - alpha) * rawTilt;
+
+  // Amplify tilt and constrain
+  float scaledTilt = constrain(filteredTiltX * tiltMultiplier, -90, 90);
+
+  // Map to servo angle range (60 to 170 degrees)
+  float targetAngle1F = (scaledTilt + 90) / 180.0 * (170 - 60) + 60;
+  int targetAngle1 = constrain((int)targetAngle1F, 30, 170);
+  int targetAngle2 = constrain(180 - targetAngle1, 30, 170);
+
+  // Only update if there's meaningful change
+  if (abs(targetAngle1 - angle1) > 3) {
+    angle1 = targetAngle1;
+    servo1.write(angle1);
+    Serial.print("Servo 1 angle: ");
+    Serial.println(angle1);
+  }
+
+  if (abs(targetAngle2 - angle2) > 3) {
+    angle2 = targetAngle2;
+    servo2.write(angle2);
+    Serial.print("Servo 2 angle: ");
+    Serial.println(angle2);
+  }
+
+  delay(20);
+}
